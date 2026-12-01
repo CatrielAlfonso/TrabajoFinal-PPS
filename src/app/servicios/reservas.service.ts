@@ -425,37 +425,78 @@ export class ReservasService {
   }
 
   /**
-   * Aprueba una reserva (solo dueños/supervisores)
+   * Fecha y hora de la reserva en hora local, sin corrimiento UTC.
    */
+  fechaHoraLocal(fecha: string, hora: string): Date {
+    const fechaLimpia = (fecha || '').split('T')[0];
+    const [year, month, day] = fechaLimpia.split('-').map(Number);
+    const [hour, minute] = (hora || '00:00').split(':').map(Number);
+    return new Date(year, (month || 1) - 1, day || 1, hour || 0, minute || 0, 0, 0);
+  }
+
   /**
-   * Aprueba una reserva (solo dueños/supervisores)
-   * NOTA: La mesa NO se asigna al aprobar. Se asigna automáticamente a la hora de la reserva.
+   * Aprueba una reserva y bloquea la mesa en el momento.
+   * Si no indican número, elige la mesa libre más chica que alcance.
+   * La mesa queda tomada hasta 45 minutos después del horario, o hasta que el cliente llegue.
    */
-  async aprobarReserva(id: number, mesaNumero?: number): Promise<void> {
+  async aprobarReserva(id: number, mesaNumero?: number): Promise<number> {
     const perfil = this.authService.getPerfilUsuario();
     if (perfil !== 'supervisor' && perfil !== 'dueño') {
       throw new Error('Solo dueños y supervisores pueden aprobar reservas');
     }
 
-    // Solo marcar como confirmada, SIN asignar mesa
-    // La mesa se asignará automáticamente cuando llegue la hora de la reserva
-    const updateData: any = { 
-      estado: 'confirmada',
-      mesa_id: null,
-      mesa_numero: null,
-      hora_asignacion: null,
-      hora_limite: null
-    };
+    await this.liberarMesasReservasExpiradas();
+
+    const reserva = await this.obtenerReservaPorId(id);
+    if (!reserva) {
+      throw new Error('Reserva no encontrada');
+    }
+    if (reserva.estado !== 'pendiente') {
+      throw new Error('La reserva ya fue procesada');
+    }
+
+    const mesa = await this.elegirMesaParaReserva(reserva.cantidad_comensales, mesaNumero);
+    const inicio = this.fechaHoraLocal(reserva.fecha_reserva, reserva.hora_reserva);
+    const horaLimite = new Date(inicio.getTime() + 45 * 60 * 1000);
 
     const { error } = await this.supabase.supabase
       .from('reservas')
-      .update(updateData)
-      .eq('id', id);
+      .update({
+        estado: 'confirmada',
+        mesa_id: mesa.id,
+        mesa_numero: mesa.numero,
+        hora_asignacion: new Date().toISOString(),
+        hora_limite: horaLimite.toISOString(),
+        cliente_llego: false
+      })
+      .eq('id', id)
+      .eq('estado', 'pendiente');
 
     if (error) {
       console.error('Error al aprobar reserva:', error);
       throw new Error(`Error al aprobar la reserva: ${error.message}`);
     }
+
+    const { error: errorMesa } = await this.supabase.supabase
+      .from('mesas')
+      .update({ ocupada: true })
+      .eq('id', mesa.id);
+
+    if (errorMesa) {
+      await this.supabase.supabase
+        .from('reservas')
+        .update({
+          estado: 'pendiente',
+          mesa_id: null,
+          mesa_numero: null,
+          hora_asignacion: null,
+          hora_limite: null
+        })
+        .eq('id', id);
+      throw new Error('No se pudo bloquear la mesa. La reserva sigue pendiente.');
+    }
+
+    return mesa.numero;
   }
 
   /**
@@ -583,46 +624,21 @@ export class ReservasService {
   }
 
   /**
-   * Aprueba una reserva y envía correo de confirmación
-   * NOTA: La mesa se asigna automáticamente a la hora de la reserva, no al aprobar
+   * Aprueba una reserva, bloquea la mesa y envía el correo con el número.
    */
-  async aprobarReservaConCorreo(id: number, mesaNumero?: number): Promise<void> {
-    // Primero aprobar la reserva (sin asignar mesa)
-    await this.aprobarReserva(id, mesaNumero);
-    
-    // Obtener la reserva para enviar el correo
+  async aprobarReservaConCorreo(id: number, mesaNumero?: number): Promise<number> {
+    const mesaAsignada = await this.aprobarReserva(id, mesaNumero);
+
     const reserva = await this.obtenerReservaPorId(id);
-    if (!reserva) {
-      throw new Error('Reserva no encontrada');
-    }
-
-    // Enviar correo de confirmación SIN mesa (la mesa se asigna a la hora de la reserva)
-    try {
-      const backendUrl = 'https://los-fritos-hermanos-backend.onrender.com';
-      // const backendUrl = 'http://localhost:8080'; // Para desarrollo local
-      
-      const response = await fetch(`${backendUrl}/enviar-correo-reserva-confirmada-sin-mesa`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          correo: reserva.cliente_email,
-          nombre: reserva.cliente_nombre,
-          apellido: reserva.cliente_apellido,
-          fechaReserva: reserva.fecha_reserva,
-          horaReserva: reserva.hora_reserva,
-          cantidadComensales: reserva.cantidad_comensales
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+    if (reserva) {
+      try {
+        await this.notificarReservaConfirmada(reserva, mesaAsignada);
+      } catch (error) {
+        console.error('Error al enviar correo de confirmación:', error);
       }
-    } catch (error) {
-      console.error('Error al enviar correo de confirmación:', error);
-      // No lanzamos error para no fallar la aprobación
     }
+
+    return mesaAsignada;
   }
 
   /**
@@ -674,13 +690,11 @@ export class ReservasService {
    */
   async tieneReservaConfirmadaActiva(mesaNumero: number): Promise<boolean> {
     try {
-      const ahora = new Date();
       const { data, error } = await this.supabase.supabase
         .from('reservas')
         .select('*')
         .eq('mesa_numero', mesaNumero)
-        .eq('estado', 'confirmada')
-        .gte('fecha_reserva', ahora.toISOString().split('T')[0]);
+        .eq('estado', 'confirmada');
 
       if (error) {
         console.error('Error al verificar reserva activa:', error);
@@ -691,23 +705,26 @@ export class ReservasService {
         return false;
       }
 
-      // Verificar que la reserva esté dentro del lapso válido (45 minutos antes y después)
-      for (const reserva of data) {
-        const fechaHoraReserva = new Date(`${reserva.fecha_reserva}T${reserva.hora_reserva}`);
-        const tiempoDiferencia = fechaHoraReserva.getTime() - ahora.getTime();
-        const minutosDiferencia = tiempoDiferencia / (1000 * 60);
-
-        // Si la reserva está dentro del lapso válido (45 min antes hasta 45 min después)
-        if (minutosDiferencia >= -45 && minutosDiferencia <= 45) {
-          return true;
-        }
-      }
-
-      return false;
+      const ahora = Date.now();
+      return data.some((reserva) => this.reservaSigueBloqueandoMesa(reserva, ahora));
     } catch (error) {
       console.error('Error al verificar reserva activa:', error);
       return false;
     }
+  }
+
+  /**
+   * La mesa sigue tomada si el cliente ya llegó, o si todavía no pasaron
+   * 45 minutos desde el horario de la reserva.
+   */
+  private reservaSigueBloqueandoMesa(reserva: Reserva, ahora: number): boolean {
+    if (reserva.cliente_llego) {
+      return true;
+    }
+    const limite = reserva.hora_limite
+      ? new Date(reserva.hora_limite).getTime()
+      : this.fechaHoraLocal(reserva.fecha_reserva, reserva.hora_reserva).getTime() + 45 * 60 * 1000;
+    return ahora <= limite;
   }
 
   /**
@@ -719,17 +736,24 @@ export class ReservasService {
    * @returns Reserva activa o null
    */
   async obtenerReservaConfirmadaActiva(clienteEmail: string): Promise<Reserva | null> {
+    const ingreso = await this.estadoIngresoReserva(clienteEmail);
+    return ingreso?.tipo === 'valida' ? ingreso.reserva : null;
+  }
+
+  /**
+   * Dice si el cliente puede escanear la mesa de su reserva.
+   * valida: desde 5 minutos antes del horario hasta 45 minutos después.
+   * temprano: la mesa ya está bloqueada, pero todavía no es la hora.
+   * vencida: pasaron los 45 minutos y el cliente no se presentó.
+   */
+  async estadoIngresoReserva(clienteEmail: string): Promise<{ tipo: 'valida' | 'temprano' | 'vencida'; reserva: Reserva } | null> {
     try {
-      const ahora = new Date();
-      const hoy = ahora.toISOString().split('T')[0];
-      
       const { data, error } = await this.supabase.supabase
         .from('reservas')
         .select('*')
         .eq('cliente_email', clienteEmail)
         .eq('estado', 'confirmada')
-        .eq('fecha_reserva', hoy)
-        .order('hora_reserva', { ascending: true });
+        .not('mesa_numero', 'is', null);
 
       if (error) {
         console.error('Error al obtener reserva activa:', error);
@@ -740,21 +764,38 @@ export class ReservasService {
         return null;
       }
 
-      // Buscar una reserva que esté dentro del lapso válido
-      for (const reserva of data) {
-      const fechaHoraReserva = new Date(`${reserva.fecha_reserva}T${reserva.hora_reserva}`);
-        const tiempoDiferencia = ahora.getTime() - fechaHoraReserva.getTime();
-      const minutosDiferencia = tiempoDiferencia / (1000 * 60);
+      const ahora = Date.now();
+      let elegida: { tipo: 'valida' | 'temprano' | 'vencida'; reserva: Reserva; prioridad: number; inicio: number } | null = null;
 
-        // Reserva válida: desde la hora de reserva hasta 45 minutos después
-        // (minutosDiferencia >= 0 significa que ya llegó la hora)
-        // (minutosDiferencia <= 45 significa que no han pasado más de 45 min)
-        if (minutosDiferencia >= 0 && minutosDiferencia <= 45) {
-        return reserva;
+      for (const reserva of data) {
+        const inicio = this.fechaHoraLocal(reserva.fecha_reserva, reserva.hora_reserva).getTime();
+        const minutos = (ahora - inicio) / (1000 * 60);
+        let tipo: 'valida' | 'temprano' | 'vencida';
+        let prioridad: number;
+
+        if (minutos >= -5 && minutos <= 45) {
+          tipo = 'valida';
+          prioridad = 0;
+        } else if (minutos < -5) {
+          tipo = 'temprano';
+          prioridad = 1;
+        } else {
+          tipo = 'vencida';
+          prioridad = 2;
+        }
+
+        const mejor =
+          !elegida ||
+          prioridad < elegida.prioridad ||
+          (prioridad === elegida.prioridad && tipo !== 'vencida' && inicio < elegida.inicio) ||
+          (prioridad === elegida.prioridad && tipo === 'vencida' && inicio > elegida.inicio);
+
+        if (mejor) {
+          elegida = { tipo, reserva, prioridad, inicio };
         }
       }
 
-      return null;
+      return elegida ? { tipo: elegida.tipo, reserva: elegida.reserva } : null;
     } catch (error) {
       console.error('Error al obtener reserva activa:', error);
       return null;
@@ -890,6 +931,7 @@ export class ReservasService {
    */
   async confirmarLlegadaClienteReserva(reservaId: number): Promise<void> {
     try {
+      const reserva = await this.obtenerReservaPorId(reservaId);
       const { error } = await this.supabase.supabase
         .from('reservas')
         .update({
@@ -901,6 +943,16 @@ export class ReservasService {
       if (error) {
         console.error('Error al confirmar llegada del cliente:', error);
         throw new Error(`Error al confirmar llegada: ${error.message}`);
+      }
+
+      if (reserva?.mesa_numero) {
+        await this.supabase.supabase
+          .from('mesas')
+          .update({
+            ocupada: true,
+            clienteAsignadoId: reserva.cliente_id
+          })
+          .eq('numero', reserva.mesa_numero);
       }
 
       console.log(`✅ Cliente llegó a reserva ${reservaId}`);
@@ -946,17 +998,25 @@ export class ReservasService {
         return;
       }
 
-      const mesaNumero = reserva.mesa_numero;
+      if (reserva.cliente_llego || reserva.estado !== 'confirmada') {
+        return;
+      }
 
-      // Actualizar la reserva para quitar la mesa asignada
+      const mesaNumero = reserva.mesa_numero;
+      const nota = 'Mesa liberada: pasaron 45 minutos y el cliente no llegó.';
+
       const { error: errorReserva } = await this.supabase.supabase
         .from('reservas')
-        .update({ mesa_numero: null })
+        .update({
+          estado: 'cancelada',
+          mesa_id: null,
+          mesa_numero: null,
+          notas: reserva.notas ? `${reserva.notas} | ${nota}` : nota
+        })
         .eq('id', reservaId);
 
       if (errorReserva) {
         console.error('Error al liberar mesa de reserva expirada:', errorReserva);
-        throw new Error(`Error al liberar la mesa: ${errorReserva.message}`);
       }
 
       // Verificar si hay clientes en lista_espera asignados a esta mesa
@@ -973,7 +1033,7 @@ export class ReservasService {
       if (!clientesEnMesa || clientesEnMesa.length === 0) {
         const { error: errorMesa } = await this.supabase.supabase
           .from('mesas')
-          .update({ ocupada: false })
+          .update({ ocupada: false, clienteAsignadoId: null })
           .eq('numero', mesaNumero);
 
         if (errorMesa) {
@@ -1010,12 +1070,15 @@ export class ReservasService {
         return;
       }
 
-      // Liberar mesas de reservas expiradas
+      const ahoraMs = ahora.getTime();
       for (const reserva of reservas) {
-        const fechaHoraReserva = new Date(`${reserva.fecha_reserva}T${reserva.hora_reserva}`);
-        
-        // Si la reserva fue hace más de 45 minutos
-        if (fechaHoraReserva.getTime() < hace45Minutos.getTime()) {
+        if (reserva.cliente_llego) {
+          continue;
+        }
+        const limite = reserva.hora_limite
+          ? new Date(reserva.hora_limite).getTime()
+          : this.fechaHoraLocal(reserva.fecha_reserva, reserva.hora_reserva).getTime() + 45 * 60 * 1000;
+        if (ahoraMs > limite || this.fechaHoraLocal(reserva.fecha_reserva, reserva.hora_reserva).getTime() < hace45Minutos.getTime()) {
           await this.liberarMesaReservaExpirada(reserva.id!);
         }
       }
@@ -1214,8 +1277,49 @@ export class ReservasService {
   }
 
   /**
-   * Asigna automáticamente una mesa disponible para la cantidad de comensales
+   * Elige la mesa indicada, o la libre más chica que alcance para el grupo.
    */
+  private async elegirMesaParaReserva(cantidadComensales: number, mesaNumero?: number): Promise<Mesa> {
+    if (mesaNumero) {
+      const { data: mesa, error } = await this.supabase.supabase
+        .from('mesas')
+        .select('*')
+        .eq('numero', mesaNumero)
+        .maybeSingle();
+
+      if (error || !mesa) {
+        throw new Error(`No existe la mesa ${mesaNumero}`);
+      }
+      if (mesa.ocupada || await this.tieneReservaConfirmadaActiva(mesa.numero)) {
+        throw new Error(`La mesa ${mesaNumero} ya está ocupada o reservada`);
+      }
+      if (mesa.comensales < cantidadComensales) {
+        throw new Error(`La mesa ${mesaNumero} es para ${mesa.comensales} personas y la reserva es de ${cantidadComensales}`);
+      }
+      return mesa;
+    }
+
+    const { data: mesas, error } = await this.supabase.supabase
+      .from('mesas')
+      .select('*')
+      .eq('ocupada', false)
+      .gte('comensales', cantidadComensales)
+      .order('comensales', { ascending: true })
+      .order('numero', { ascending: true });
+
+    if (error) {
+      throw new Error(`Error al buscar mesas: ${error.message}`);
+    }
+
+    for (const mesa of mesas || []) {
+      if (!(await this.tieneReservaConfirmadaActiva(mesa.numero))) {
+        return mesa;
+      }
+    }
+
+    throw new Error(`No hay una mesa libre para ${cantidadComensales} comensales`);
+  }
+
   async asignarMesaAutomatica(cantidadComensales: number): Promise<Mesa | null> {
     try {
       // Obtener mesas disponibles para esa capacidad exacta

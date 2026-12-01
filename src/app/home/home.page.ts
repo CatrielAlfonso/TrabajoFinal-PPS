@@ -1085,16 +1085,31 @@ export class HomePage implements OnInit, ViewWillEnter {
       // Permite al cliente con reserva confirmada escanear directamente el QR de su mesa asignada
       if (esQRMesa && this.usuario?.email && !this.esClienteAnonimo) {
         console.log('📷 [escanearQRUnificado] → Verificando si tiene reserva activa...');
-        const reservaActiva = await this.reservasService.obtenerReservaConfirmadaActiva(this.usuario.email);
-        
-        if (reservaActiva && reservaActiva.mesa_numero) {
-          console.log('📷 [escanearQRUnificado] → Cliente tiene reserva activa con mesa:', reservaActiva.mesa_numero);
-          // Validar que el QR escaneado corresponda a la mesa de la reserva
-          await this.validarMesaEscaneadaConReserva(codigoEscaneado, reservaActiva);
+        const ingreso = await this.reservasService.estadoIngresoReserva(this.usuario.email);
+
+        if (ingreso?.tipo === 'valida' && ingreso.reserva.mesa_numero) {
+          console.log('📷 [escanearQRUnificado] → Cliente tiene reserva activa con mesa:', ingreso.reserva.mesa_numero);
+          await this.validarMesaEscaneadaConReserva(codigoEscaneado, ingreso.reserva);
           return;
-        } else if (reservaActiva && !reservaActiva.mesa_numero) {
-          console.log('📷 [escanearQRUnificado] → Reserva activa pero sin mesa asignada aún');
-          await this.swal.showTemporaryAlert('Info', 'Tu reserva está confirmada pero la mesa aún no ha sido asignada. Espera a la hora de tu reserva.', 'info');
+        }
+
+        if (ingreso?.tipo === 'temprano' && ingreso.reserva.mesa_numero) {
+          const hora = (ingreso.reserva.hora_reserva || '').slice(0, 5);
+          await this.swal.showTemporaryAlert(
+            'Reserva confirmada',
+            `Tu mesa es la N° ${ingreso.reserva.mesa_numero}. Podés escanear ese QR desde las ${hora}, sin pasar por la lista de espera. Tenés 45 minutos.`,
+            'info'
+          );
+          return;
+        }
+
+        if (ingreso?.tipo === 'vencida' && ingreso.reserva.mesa_numero) {
+          await this.reservasService.liberarMesasReservasExpiradas();
+          await this.swal.showTemporaryAlert(
+            'Reserva vencida',
+            `Pasaron más de 45 minutos. La mesa N° ${ingreso.reserva.mesa_numero} quedó libre.`,
+            'info'
+          );
           return;
         }
       }
@@ -2101,7 +2116,31 @@ export class HomePage implements OnInit, ViewWillEnter {
   /**
    * Procesa el QR de propina y muestra selector de porcentaje
    */
+  private nivelPropina(codigo: string): number | null {
+    const texto = codigo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (texto.includes('excelente')) return 20;
+    if (texto.includes('muy bueno') || texto.includes('muy-bueno') || texto.includes('muybueno')) return 15;
+    if (texto.includes('regular')) return 5;
+    if (texto.includes('malo')) return 0;
+    if (texto.includes('bueno')) return 10;
+    try {
+      const datos = JSON.parse(codigo);
+      const nivel = String(datos.nivel || datos.satisfaccion || '').toLowerCase();
+      if (nivel) return this.nivelPropina(nivel);
+      if (datos.porcentaje !== undefined) return Number(datos.porcentaje);
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   async procesarQRPropina(codigoEscaneado: string) {
+    const nivelDirecto = this.nivelPropina(codigoEscaneado);
+    if (nivelDirecto !== null) {
+      await this.guardarPropina(nivelDirecto);
+      return;
+    }
+
     // Verificar si es QR de propina válido o QR de mesa
     const esQRPropina = codigoEscaneado === 'PROPINA_FRITOS_HERMANOS' || 
                         codigoEscaneado.includes('propina') ||
@@ -2130,15 +2169,14 @@ export class HomePage implements OnInit, ViewWillEnter {
     
     // Mostrar selector de propina
     const alert = await this.alertController.create({
-      header: '💰 Ingresá la Propina',
-      message: '¿Qué porcentaje de propina querés dejar?',
+      header: 'Grado de satisfacción',
+      message: 'Elegí cómo estuvo la atención. La propina sale de esa elección.',
       inputs: [
-        { name: 'propina', type: 'radio', label: '0% - Sin propina', value: '0' },
-        { name: 'propina', type: 'radio', label: '5%', value: '5' },
-        { name: 'propina', type: 'radio', label: '10%', value: '10', checked: true },
-        { name: 'propina', type: 'radio', label: '15%', value: '15' },
-        { name: 'propina', type: 'radio', label: '20%', value: '20' },
-        { name: 'propina', type: 'radio', label: '25%', value: '25' }
+        { name: 'propina', type: 'radio', label: 'Malo — 0%', value: '0' },
+        { name: 'propina', type: 'radio', label: 'Regular — 5%', value: '5' },
+        { name: 'propina', type: 'radio', label: 'Bueno — 10%', value: '10', checked: true },
+        { name: 'propina', type: 'radio', label: 'Muy Bueno — 15%', value: '15' },
+        { name: 'propina', type: 'radio', label: 'Excelente — 20%', value: '20' }
       ],
       buttons: [
         { text: 'Cancelar', role: 'cancel' },

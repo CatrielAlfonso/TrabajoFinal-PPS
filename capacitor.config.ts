@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
    "plugins": 
   {
     CapacitorHttp: {
-      enabled:true
+      enabled: false
     },
     "SplashScreen": {
       "launchAutoHide": false, // Asegúrate de que esté en false

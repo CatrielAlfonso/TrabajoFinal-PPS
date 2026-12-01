@@ -22,6 +22,11 @@ export class CarritoComponent {
   items = computed(() => this.carritoService.obtenerItems());
   total = computed(() => this.carritoService.totalPrecio());
   totalItems = computed(() => this.carritoService.totalItems());
+  tiempoEstimado = computed(() => {
+    const items = this.carritoService.obtenerItems();
+    if (items.length === 0) return 0;
+    return Math.max(...items.map(item => parseInt(String(item.tiempoElaboracion)) || 0));
+  });
   observaciones : string = '' 
   user : any = null
   mesa = '3'
@@ -187,7 +192,7 @@ export class CarritoComponent {
 
     Swal.fire({
       title: 'Confirmar pedido',
-      text: `¿Confirmás tu pedido de ${new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(this.total())}?`,
+      text: `¿Confirmás tu pedido de ${new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(this.total())}? Tiempo estimado: ${this.tiempoEstimado()} minutos.`,
       icon: 'question',
       confirmButtonText: 'Confirmar',
       showCancelButton: true,

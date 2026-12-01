@@ -46,14 +46,6 @@ export class GameSelectorComponent implements OnInit {
       descuento: JUEGOS_CONFIG['atrapa-el-pollo'].descuento
     },
     {
-      id: 'mozo-equilibrio',
-      nombre: 'Mozo Equilibrio',
-      descripcion: 'Evitá los obstáculos usando el giroscopio.',
-      ruta: '/equilibrio',
-      imagen: '../../assets/imgs/mozoEquilibrio.png',
-      descuento: JUEGOS_CONFIG['mozo-equilibrio'].descuento
-    },
-    {
       id: 'mayor-menor',
       nombre: 'Mayor o Menor',
       descripcion: 'Adiviná si la próxima carta es mayor o menor.',

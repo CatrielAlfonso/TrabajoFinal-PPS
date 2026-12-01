@@ -22,6 +22,7 @@ export class MenuComponent  implements OnInit, OnDestroy {
 
   public bebidas : any[] = []
   public platos : any[] = []
+  public postres : any[] = []
   public todosLosProductos: any[] = [] // Todos los productos combinados
   totalItems = this.carritoService.totalItems;
   totalPrecio = this.carritoService.totalPrecio;
@@ -83,6 +84,7 @@ export class MenuComponent  implements OnInit, OnDestroy {
     }
     await this.cargarBebidas();
     await this.cargarPlatos();
+    await this.cargarPostres();
     await this.inicializarMotion();
   }
 
@@ -166,9 +168,17 @@ export class MenuComponent  implements OnInit, OnDestroy {
     }
   }
 
+  async cargarPostres() {
+    try {
+      this.postres = await this.supabaseService.getPostres();
+      this.combinarProductos();
+    } catch (error) {
+      console.log('error al traer los postres: ', error);
+    }
+  }
+
   combinarProductos() {
-    // Combinar platos y bebidas en un solo array para navegación
-    this.todosLosProductos = [...this.platos, ...this.bebidas];
+    this.todosLosProductos = [...this.platos, ...this.bebidas, ...this.postres];
   }
 
 

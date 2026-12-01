@@ -108,6 +108,7 @@ export class GestionarReservasComponent implements OnInit {
       return;
     }
 
+    await this.reservasService.liberarMesasReservasExpiradas();
     await this.cargarReservas();
   }
 
@@ -159,7 +160,7 @@ export class GestionarReservasComponent implements OnInit {
         {
           name: 'mesaNumero',
           type: 'number',
-          placeholder: 'Número de mesa (opcional)',
+          placeholder: 'Número de mesa (vacío = se asigna sola)',
           attributes: {
             min: 1
           }
@@ -177,9 +178,9 @@ export class GestionarReservasComponent implements OnInit {
               this.customLoader.show();
               
               const mesaNum = data.mesaNumero ? parseInt(data.mesaNumero) : undefined;
-              await this.reservasService.aprobarReservaConCorreo(reserva.id!, mesaNum);
+              const mesaAsignada = await this.reservasService.aprobarReservaConCorreo(reserva.id!, mesaNum);
               
-              this.mostrarToast('Reserva aprobada y correo enviado', 'success');
+              this.mostrarToast(`Reserva aprobada. Mesa ${mesaAsignada} bloqueada y correo enviado`, 'success');
               await this.cargarReservas();
               return true;
             } catch (error: any) {

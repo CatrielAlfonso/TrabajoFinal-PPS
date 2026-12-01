@@ -272,8 +272,24 @@ misPedidos = computed(() => {
     }
   }
 
+  private nivelPropina(codigo: string): number | null {
+    const texto = codigo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (texto.includes('excelente')) return 20;
+    if (texto.includes('muy bueno') || texto.includes('muy-bueno') || texto.includes('muybueno')) return 15;
+    if (texto.includes('regular')) return 5;
+    if (texto.includes('malo')) return 0;
+    if (texto.includes('bueno')) return 10;
+    return null;
+  }
+
   async procesarQRPropina(codigoEscaneado: string, pedido: any) {
     try {
+      const nivelDirecto = this.nivelPropina(codigoEscaneado);
+      if (nivelDirecto !== null) {
+        await this.guardarPropina(pedido, nivelDirecto);
+        return;
+      }
+
       // Verificar si es QR de propina válido
       const esQRPropina = codigoEscaneado === 'PROPINA_FRITOS_HERMANOS' || 
                           codigoEscaneado.includes('propina') ||
@@ -322,11 +338,11 @@ misPedidos = computed(() => {
       header: '¿Cuánto querés dejar de propina?',
       message: `Subtotal: $${this.calcularSubtotal(pedido).toFixed(2)}`,
       inputs: [
-        { name: 'propina', type: 'radio', label: '0% - Sin propina', value: 0 },
-        { name: 'propina', type: 'radio', label: '5%', value: 5 },
-        { name: 'propina', type: 'radio', label: '10%', value: 10, checked: true },
-        { name: 'propina', type: 'radio', label: '15%', value: 15 },
-        { name: 'propina', type: 'radio', label: '20%', value: 20 }
+        { name: 'propina', type: 'radio', label: 'Malo — 0%', value: 0 },
+        { name: 'propina', type: 'radio', label: 'Regular — 5%', value: 5 },
+        { name: 'propina', type: 'radio', label: 'Bueno — 10%', value: 10, checked: true },
+        { name: 'propina', type: 'radio', label: 'Muy Bueno — 15%', value: 15 },
+        { name: 'propina', type: 'radio', label: 'Excelente — 20%', value: 20 }
       ],
       buttons: [
         {
@@ -374,8 +390,7 @@ misPedidos = computed(() => {
     const calcularPrecioItem = (item: any): number => {
       // Si tiene precioTotal, usarlo
       if (item.precioTotal) return item.precioTotal;
-      // Si no, calcular precio * cantidad
-      const precio = item.precio || 0;
+      const precio = item.precioUnitario ?? item.precio ?? 0;
       const cantidad = item.cantidad || 1;
       return precio * cantidad;
     };
@@ -393,6 +408,10 @@ misPedidos = computed(() => {
     }
 
     return subtotal;
+  }
+
+  precioUnitarioItem(item: any): number {
+    return Number(item?.precioUnitario ?? item?.precio ?? 0) || 0;
   }
 
   calcularDescuento(pedido: any): number {

@@ -174,8 +174,8 @@ export class CocinaComponent  implements OnInit {
       
       // 2. Preparar información de los productos
       const productos = [
-        ...pedido.comidas.map((c: any) => `${c.cantidad}x ${c.nombre}`),
-        ...pedido.postres.map((p: any) => `${p.cantidad}x ${p.nombre}`)
+        ...(pedido.comidas || []).map((c: any) => `${c.cantidad}x ${c.nombre}`),
+        ...(pedido.postres || []).map((p: any) => `${p.cantidad}x ${p.nombre}`)
       ];
       
       // 3. Verificar si el pedido completo está listo
@@ -183,22 +183,14 @@ export class CocinaComponent  implements OnInit {
       const bebidasListas = !tieneBebidas || pedido.estado_bebida === 'listo';
       const pedidoCompleto = bebidasListas;
       
-      // 4. Enviar notificación al mozo
-      const tipoProducto = pedidoCompleto ? 'PEDIDO COMPLETO' : 'Comidas y Postres';
-      
-      console.log('🔔 Enviando notificación al mozo:', {
-        mesa: pedido.mesa,
-        tipo: tipoProducto,
-        productos,
-        pedidoCompleto
-      });
-      
-      await this.pushService.notificarMozoPedidoListo(
-        pedido.mesa.toString(),
-        tipoProducto,
-        productos,
-        pedido.id
-      );
+      if (pedidoCompleto) {
+        await this.pushService.notificarMozoPedidoListo(
+          pedido.mesa.toString(),
+          'PEDIDO COMPLETO',
+          productos,
+          pedido.id
+        );
+      }
       
       // 4.1. Si es DELIVERY y el pedido completo está listo, notificar al repartidor
       if (pedido.mesa === 'DELIVERY' && pedidoCompleto) {
@@ -214,7 +206,7 @@ export class CocinaComponent  implements OnInit {
       } else if (pedidoCompleto) {
         mensaje = `✅ Pedido completo de Mesa ${pedido.mesa} - Mozo notificado`;
       } else {
-        mensaje = `✅ Comidas de Mesa ${pedido.mesa} listas - Mozo notificado`;
+        mensaje = `✅ Comidas de Mesa ${pedido.mesa} listas. Falta el bar para avisar al mozo.`;
       }
       
       const toast = await this.toastController.create({

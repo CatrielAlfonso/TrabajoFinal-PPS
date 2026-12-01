@@ -353,7 +353,14 @@ export class MisPedidosDeliveryComponent implements OnInit {
       document.body.classList.remove('barcode-scanner-active');
 
       if (result.barcodes.length > 0) {
-        const qrContent = result.barcodes[0].rawValue.trim().toUpperCase();
+        const qrOriginal = result.barcodes[0].rawValue.trim();
+        const nivelDirecto = this.nivelPropina(qrOriginal);
+        if (nivelDirecto !== null) {
+          await this.guardarPropina(pedido, nivelDirecto);
+          return;
+        }
+
+        const qrContent = qrOriginal.toUpperCase();
         
         // Aceptar QR de propina o QR DELIVERY
         if (qrContent === 'PROPINA_FRITOS_HERMANOS' || 
@@ -376,18 +383,27 @@ export class MisPedidosDeliveryComponent implements OnInit {
     }
   }
 
+  private nivelPropina(codigo: string): number | null {
+    const texto = codigo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (texto.includes('excelente')) return 20;
+    if (texto.includes('muy bueno') || texto.includes('muy-bueno') || texto.includes('muybueno')) return 15;
+    if (texto.includes('regular')) return 5;
+    if (texto.includes('malo')) return 0;
+    if (texto.includes('bueno')) return 10;
+    return null;
+  }
+
   // Mostrar selector de propina
   async mostrarSelectorPropina(pedido: PedidoDelivery) {
     const alert = await this.alertController.create({
-      header: '💰 Ingresá la Propina',
-      message: '¿Qué porcentaje de propina querés dejar?',
+      header: 'Grado de satisfacción',
+      message: 'Elegí cómo estuvo la atención. La propina sale de esa elección.',
       inputs: [
-        { name: 'propina', type: 'radio', label: '0% - Sin propina', value: '0' },
-        { name: 'propina', type: 'radio', label: '5%', value: '5' },
-        { name: 'propina', type: 'radio', label: '10%', value: '10', checked: true },
-        { name: 'propina', type: 'radio', label: '15%', value: '15' },
-        { name: 'propina', type: 'radio', label: '20%', value: '20' },
-        { name: 'propina', type: 'radio', label: '25%', value: '25' }
+        { name: 'propina', type: 'radio', label: 'Malo — 0%', value: '0' },
+        { name: 'propina', type: 'radio', label: 'Regular — 5%', value: '5' },
+        { name: 'propina', type: 'radio', label: 'Bueno — 10%', value: '10', checked: true },
+        { name: 'propina', type: 'radio', label: 'Muy Bueno — 15%', value: '15' },
+        { name: 'propina', type: 'radio', label: 'Excelente — 20%', value: '20' }
       ],
       buttons: [
         { text: 'Cancelar', role: 'cancel' },

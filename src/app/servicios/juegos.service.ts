@@ -21,7 +21,7 @@ export interface ResultadoJuego {
 // Configuración de descuentos por juego
 export const JUEGOS_CONFIG = {
   'atrapa-el-pollo': { descuento: 10, nombre: 'Atrapa el Pollo' },
-  'mozo-equilibrio': { descuento: 5, nombre: 'Mozo Equilibrio' },
+  'mozo-equilibrio': { descuento: 0, nombre: 'Mozo Equilibrio' },
   'mayor-menor': { descuento: 15, nombre: 'Mayor o Menor' },
   'memoria-de-sabores': { descuento: 20, nombre: 'Memoria de Sabores' }
 } as const;
@@ -247,8 +247,17 @@ export class JuegosService {
       };
     }
 
-    // PRIMER INTENTO - Marcar como usado independientemente del resultado
     const porcentajeJuego = JUEGOS_CONFIG[juegoId].descuento;
+    if (!porcentajeJuego) {
+      return {
+        exito: gano,
+        porcentaje: 0,
+        mensaje: gano ? '¡Ganaste! Este juego no otorga descuento.' : '¡Buen intento!',
+        descuentoAplicado: false
+      };
+    }
+
+    // PRIMER INTENTO - Marcar como usado independientemente del resultado
     const porcentajeFinal = gano ? porcentajeJuego : 0;
 
     console.log('🎮 [registrarResultadoJuego] ====== INICIO ======');

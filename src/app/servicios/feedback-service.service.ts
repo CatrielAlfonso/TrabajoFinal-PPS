@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { ToastController, LoadingController, AlertController } from '@ionic/angular';
+import { Capacitor } from '@capacitor/core';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'; 
 import { CustomLoader } from './custom-loader.service';
 
@@ -78,19 +79,29 @@ export class FeedbackService {
   }
 
   async vibrarFuerte() {
+    if (!Capacitor.isNativePlatform()) {
+      return;
+    }
     try {
-      // Vibración de error: patrón largo y fuerte
-      await Haptics.vibrate({ duration: 500 });
-    } catch (err) {
-      console.warn('No se pudo vibrar (no es un dispositivo móvil)');
+      // En Android suele ir mejor que vibrate({duration}) y evita ruido raro en logcat.
+      await Haptics.notification({ type: NotificationType.Error });
+    } catch {
+      try {
+        await Haptics.vibrate({ duration: 400 });
+      } catch {
+        // Sin vibración (emulador sin sensor, permisos, etc.)
+      }
     }
   }
 
   async vibrarSuave() {
+    if (!Capacitor.isNativePlatform()) {
+      return;
+    }
     try {
       await Haptics.impact({ style: ImpactStyle.Light }); // Vibración leve ✨
-    } catch (err) {
-      console.warn('No se pudo vibrar (no es un dispositivo móvil)');
+    } catch {
+      // Sin vibración
     }
   }
 

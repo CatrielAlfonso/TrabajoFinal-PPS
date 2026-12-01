@@ -68,7 +68,17 @@ export class PedidosMozoComponent  implements OnInit {
   async ngOnInit() {
     console.log('🎯 Componente mozo iniciado');
     console.log('Pedidos iniciales:', this.pedidosPendientes());
-    this.sb.getPedidos();
+    try {
+      await this.sb.getPedidos();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof ProgressEvent !== 'undefined' && err instanceof ProgressEvent
+            ? `red (${err.type})`
+            : 'error al cargar pedidos';
+      console.warn('Mozo: no se pudieron cargar pedidos al iniciar:', msg);
+    }
   }
 
   cambiarSegmento(event: any) {
@@ -347,8 +357,24 @@ export class PedidosMozoComponent  implements OnInit {
           estado: 'finalizado'
         });
 
-        // 2. Liberar la mesa
-        //await this.liberarMesa(pedido.mesa);
+        if (pedido.mesa && pedido.mesa !== 'DELIVERY') {
+          await this.sb.supabase
+            .from('mesas')
+            .update({ ocupada: false, clienteAsignadoId: null })
+            .eq('numero', pedido.mesa);
+
+          await this.sb.supabase
+            .from('lista_espera')
+            .update({ mesa_asignada: null })
+            .eq('mesa_asignada', String(pedido.mesa));
+
+          if (pedido.cliente_id) {
+            await this.sb.supabase
+              .from('clientes')
+              .update({ sentado: false })
+              .eq('uid', pedido.cliente_id);
+          }
+        }
 
         try {
           await this.notificarConfirmacionPago(pedido);

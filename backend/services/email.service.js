@@ -1,9 +1,11 @@
 const sgMail = require('@sendgrid/mail');
 require('dotenv').config();
 
-// Configurar API Key de SendGrid
-const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || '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';
-sgMail.setApiKey(SENDGRID_API_KEY);
+// Configurar API Key de SendGrid (solo variable de entorno, en Render)
+const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
+if (SENDGRID_API_KEY) {
+  sgMail.setApiKey(SENDGRID_API_KEY);
+}
 
 const sendEmail = async ({ to, subject, text, html, fromName }) => {
   try {
@@ -14,7 +16,7 @@ const sendEmail = async ({ to, subject, text, html, fromName }) => {
     const msg = {
       to,
       from: {
-        email: process.env.SENDGRID_FROM_EMAIL || 'los.fritos.hermanos1@gmail.com',
+        email: process.env.SENDGRID_FROM_EMAIL || 'integradorinterfaces@gmail.com',
         name: fromName || 'Los Fritos Hermanos' // Nombre personalizable
       },
       subject,

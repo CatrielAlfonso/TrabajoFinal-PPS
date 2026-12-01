@@ -153,9 +153,9 @@
                     <div class="producto-info">
                       <span class="producto-cantidad">{{item.cantidad}}x</span>
                       <span class="producto-nombre">{{item.nombre}}</span>
-                      <span class="producto-precio-unit">({{item.precio | currency}} c/u)</span>
+                      <span class="producto-precio-unit">({{precioUnitarioItem(item) | currency}} c/u)</span>
                     </div>
-                    <span class="producto-importe">{{item.precio * item.cantidad | currency}}</span>
+                    <span class="producto-importe">{{precioUnitarioItem(item) * item.cantidad | currency}}</span>
                   </div>
                 }
               </div>
@@ -169,9 +169,9 @@
                     <div class="producto-info">
                       <span class="producto-cantidad">{{item.cantidad}}x</span>
                       <span class="producto-nombre">{{item.nombre}}</span>
-                      <span class="producto-precio-unit">({{item.precio | currency}} c/u)</span>
+                      <span class="producto-precio-unit">({{precioUnitarioItem(item) | currency}} c/u)</span>
                     </div>
-                    <span class="producto-importe">{{item.precio * item.cantidad | currency}}</span>
+                    <span class="producto-importe">{{precioUnitarioItem(item) * item.cantidad | currency}}</span>
                   </div>
                 }
               </div>
@@ -185,9 +185,9 @@
                     <div class="producto-info">
                       <span class="producto-cantidad">{{item.cantidad}}x</span>
                       <span class="producto-nombre">{{item.nombre}}</span>
-                      <span class="producto-precio-unit">({{item.precio | currency}} c/u)</span>
+                      <span class="producto-precio-unit">({{precioUnitarioItem(item) | currency}} c/u)</span>
                     </div>
-                    <span class="producto-importe">{{item.precio * item.cantidad | currency}}</span>
+                    <span class="producto-importe">{{precioUnitarioItem(item) * item.cantidad | currency}}</span>
                   </div>
                 }
               </div>

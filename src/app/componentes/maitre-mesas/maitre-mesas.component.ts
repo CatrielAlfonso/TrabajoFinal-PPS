@@ -93,6 +93,7 @@ export class MaitreMesasComponent  implements OnInit {
   // Carga todas las mesas y su estado
   async cargarMesas() {
     try {
+      await this.reservasService.liberarMesasReservasExpiradas();
       const { data, error } = await this.sb.supabase
         .from('mesas')
         .select(`numero, tipo, comensales, ocupada, clienteAsignadoId`);

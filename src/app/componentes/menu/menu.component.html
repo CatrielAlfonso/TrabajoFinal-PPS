@@ -41,7 +41,7 @@
         {{plato.descripcion}}
       </ion-card-content>
       <ion-card-content class="descripcion" style="color: red;">
-        Tiempo de elaboracion: <span style="font-weight: bold;">{{plato.tiempo_elaboracion}} minutos</span> 
+        Tiempo de elaboración: <span style="font-weight: bold;">{{plato.tiempo_elaboracion}} minutos</span> 
       </ion-card-content>
 
       <!-- NUEVO: Control de cantidad -->
@@ -96,7 +96,7 @@
         {{bebida.descripcion}}
       </ion-card-content>
       <ion-card-content class="descripcion" style="color: red;">
-        Tiempo de elaboracion: <span style="font-weight: bold;">{{bebida.tiempo_elaboracion}} minutos</span> 
+        Tiempo de elaboración: <span style="font-weight: bold;">{{bebida.tiempo_elaboracion}} minutos</span> 
       </ion-card-content>
 
       <!-- NUEVO: Control de cantidad tipo PedidosYa -->
@@ -130,6 +130,53 @@
       </div>
 
     </ion-card> 
+  }
+
+  @for(postre of postres; track postre; let i = $index){
+    <ion-card class="container-plato" [class.producto-activo]="productoActualIndex === (platos.length + bebidas.length + i)">
+      <swiper-container #swiperContainer pagination="true" class="bebida-swiper">
+        @for(foto of postre.imagenes; track foto){
+          <swiper-slide>
+            <img [src]="foto" [alt]="postre.nombre + ' foto'" class="bebida-image" />
+          </swiper-slide>
+        }
+      </swiper-container>
+
+      <ion-card-header>
+        <ion-card-subtitle class="precio-destacado">{{postre.precio | currency}}</ion-card-subtitle>
+        <ion-card-title class="plato-nombre">{{postre.nombre}}</ion-card-title>
+      </ion-card-header>
+
+      <ion-card-content class="descripcion">
+        {{postre.descripcion}}
+      </ion-card-content>
+      <ion-card-content class="descripcion" style="color: red;">
+        Tiempo de elaboración: <span style="font-weight: bold;">{{postre.tiempo_elaboracion}} minutos</span>
+      </ion-card-content>
+
+      <div class="control-cantidad-container">
+        <ion-button
+          *ngIf="obtenerCantidadProducto(postre.id) === 0"
+          class="boton-agregar-inicial"
+          expand="block"
+          fill="solid"
+          color="primary"
+          (click)="agregarAlCarrito(postre)">
+          <ion-icon name="add-outline" slot="start"></ion-icon>
+          Agregar
+        </ion-button>
+
+        <div *ngIf="obtenerCantidadProducto(postre.id) > 0" class="control-cantidad">
+          <button class="btn-cantidad btn-menos" (click)="restarProducto(postre)">
+            <ion-icon name="remove-outline"></ion-icon>
+          </button>
+          <span class="cantidad-actual">{{obtenerCantidadProducto(postre.id)}}</span>
+          <button class="btn-cantidad btn-mas" (click)="agregarAlCarrito(postre)">
+            <ion-icon name="add-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </ion-card>
   }
   <div class="barra-spacer"></div>
   <!-- Barra flotante del carrito -->

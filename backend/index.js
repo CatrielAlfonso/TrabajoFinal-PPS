@@ -493,15 +493,18 @@ async function sendNotificationToRole(role, title, body) {
       users = result.data;
       error = result.error;
     } else if (role === 'supervisor') {
-      // Supervisores y dueños están en la tabla EMPLEADOS con perfil 'supervisor' o 'dueño'
-      const result = await supabase
+      const empleados = await supabase
         .from('empleados')
         .select("fcm_token, perfil")
-        .in("perfil", ["supervisor", "dueño"])
+        .in("perfil", ["supervisor", "dueño", "dueno"])
         .not("fcm_token", "is", null);
-      users = result.data;
-      error = result.error;
-      console.log(`🔍 Buscando supervisores/dueños en tabla empleados:`, users?.length || 0, 'encontrados');
+      const superiores = await supabase
+        .from('supervisores')
+        .select("fcm_token")
+        .not("fcm_token", "is", null);
+      users = [...(empleados.data || []), ...(superiores.data || [])];
+      error = empleados.error;
+      console.log(`🔍 Supervisores/dueños a notificar:`, users.length);
     } else {
       // Otros empleados (mozo, maitre, bartender, cocinero, etc.)
       const result = await supabase
@@ -1083,7 +1086,7 @@ app.post("/clear-fcm-token", async (req, res) => {
   
   try {
     // Intentar borrar el token de TODAS las tablas de usuarios
-    const tables = ['clientes', 'empleados', 'repartidores'];
+    const tables = ['clientes', 'empleados', 'repartidores', 'supervisores'];
     
     for (const table of tables) {
       await supabase
@@ -1557,12 +1560,18 @@ app.post("/notify-payment-success", async (req, res) => {
     const title = '💵 Pago Recibido';
     const body = `Se registró un pago de $${montoTotal} para la Mesa #${mesaNumero}.`;
 
-    // 1. Obtener tokens de Supervisores y Dueños (están en tabla empleados)
-    const { data: staffSuperior, error: staffError } = await supabase
+    const { data: staffEmpleados, error: staffError } = await supabase
       .from("empleados")
       .select("fcm_token")
-      .in("perfil", ["dueño", "supervisor"])
+      .in("perfil", ["dueño", "supervisor", "dueno"])
       .not("fcm_token", "is", null);
+
+    const { data: staffSuperiores } = await supabase
+      .from("supervisores")
+      .select("fcm_token")
+      .not("fcm_token", "is", null);
+
+    const staffSuperior = [...(staffEmpleados || []), ...(staffSuperiores || [])];
 
     // 2. Obtener tokens de Mozos
     const { data: mozos, error: mozosError } = await supabase
@@ -1779,6 +1788,44 @@ app.post("/test-notification-by-email", async (req, res) => {
 // ============================================
 
 /**
+ * Tokens FCM de dueño y supervisor.
+ * El login guarda el token en supervisores si el correo está ahí;
+ * algunos perfiles también viven en empleados.
+ */
+async function tokensDueñoYSupervisor() {
+  const tokens = new Set();
+
+  const { data: superiores, error: errorSuper } = await supabase
+    .from("supervisores")
+    .select("fcm_token")
+    .not("fcm_token", "is", null);
+
+  if (errorSuper) {
+    console.error("Error al buscar tokens en supervisores:", errorSuper);
+  } else {
+    (superiores || []).forEach((fila) => {
+      if (fila.fcm_token) tokens.add(fila.fcm_token);
+    });
+  }
+
+  const { data: empleados, error: errorEmp } = await supabase
+    .from("empleados")
+    .select("fcm_token")
+    .in("perfil", ["supervisor", "dueño", "dueno"])
+    .not("fcm_token", "is", null);
+
+  if (errorEmp) {
+    console.error("Error al buscar tokens en empleados:", errorEmp);
+  } else {
+    (empleados || []).forEach((fila) => {
+      if (fila.fcm_token) tokens.add(fila.fcm_token);
+    });
+  }
+
+  return [...tokens];
+}
+
+/**
  * Notifica a dueños y supervisores sobre una nueva reserva
  * POST /notify-new-reservation
  */
@@ -1795,19 +1842,7 @@ app.post("/notify-new-reservation", async (req, res) => {
     const title = "📅 Nueva Reserva Solicitada";
     const body = `${clienteNombre} ${clienteApellido || ''} - ${fechaReserva} a las ${horaReserva} (${cantidadComensales} comensales)`;
 
-    // Obtener tokens SOLO de supervisores (tabla empleados con perfil 'supervisor')
-    const { data: supervisores, error: supervisorError } = await supabase
-      .from("empleados")
-      .select("fcm_token")
-      .eq("perfil", "supervisor")
-      .not("fcm_token", "is", null);
-
-    if (supervisorError) {
-      console.error("Error al buscar tokens de supervisores:", supervisorError);
-      throw new Error("Error en la base de datos al buscar destinatarios.");
-    }
-    
-    const tokensSupervisores = supervisores?.map(s => s.fcm_token).filter(t => t) || [];
+    const tokensSupervisores = await tokensDueñoYSupervisor();
 
     if (tokensSupervisores.length === 0) {
       console.log("No se encontraron supervisores con tokens válidos para notificar la reserva.");
@@ -1863,19 +1898,7 @@ app.post("/notify-new-delivery", async (req, res) => {
     }).format(precioTotal || 0);
     const body = `${clienteNombre} - ${direccion} - Total: ${precioFormateado}`;
 
-    // Obtener tokens de supervisores y dueños
-    const { data: staffSuperior, error: staffError } = await supabase
-      .from("supervisores")
-      .select("fcm_token")
-      .in("perfil", ["dueño", "supervisor"])
-      .not("fcm_token", "is", null);
-
-    if (staffError) {
-      console.error("Error al buscar tokens de supervisores y dueños:", staffError);
-      throw new Error("Error en la base de datos al buscar destinatarios.");
-    }
-    
-    const tokensSuperiores = staffSuperior?.map(s => s.fcm_token) || [];
+    const tokensSuperiores = await tokensDueñoYSupervisor();
 
     if (tokensSuperiores.length === 0) {
       console.log("No se encontraron tokens válidos para notificar el pedido delivery.");
@@ -3332,24 +3355,14 @@ app.post("/notify-payment-confirmed", async (req, res) => {
     const title = "Pago confirmado";
     const body = `${mozoNombre} confirmó el pago de Mesa ${mesa} por $${montoTotal}. Mesa liberada.`;
     
-    // Obtener tokens de dueños y supervisores (están en tabla empleados)
-    const { data: supervisores, error } = await supabase
-      .from("empleados")
-      .select("fcm_token")
-      .in("perfil", ["dueño", "supervisor"])
-      .not("fcm_token", "is", null);
+    const tokens = await tokensDueñoYSupervisor();
 
-    if (error || !supervisores?.length) {
+    if (tokens.length === 0) {
       console.log("No se encontraron supervisores/dueños para notificar");
       return res.status(200).send({ message: "No supervisors found" });
     }
 
-    console.log(`📤 Notificando a ${supervisores.length} supervisores/dueños`);
-    const tokens = supervisores.map(s => s.fcm_token).filter(t => t);
-    
-    if (tokens.length === 0) {
-      return res.status(200).send({ message: "No valid FCM tokens found." });
-    }
+    console.log(`📤 Notificando a ${tokens.length} supervisores/dueños`);
 
     const message = {
       notification: { title, body },
@@ -3393,24 +3406,17 @@ app.post("/notify-delivery-confirmed", async (req, res) => {
       }
     }
 
-    // Obtener tokens de dueños y supervisores
-    const { data: supervisores } = await supabase
-      .from("supervisores")
-      .select("fcm_token")
-      .in("perfil", ["dueño", "supervisor"])
-      .not("fcm_token", "is", null);
+    const tokensStaff = await tokensDueñoYSupervisor();
+    tokens.push(...tokensStaff);
+    const tokensUnicos = [...new Set(tokens)];
 
-    if (supervisores?.length) {
-      tokens.push(...supervisores.map(s => s.fcm_token).filter(t => t));
-    }
-
-    if (tokens.length === 0) {
+    if (tokensUnicos.length === 0) {
       return res.status(200).send({ message: "No valid FCM tokens found." });
     }
 
     const message = {
       notification: { title, body },
-      tokens: tokens,
+      tokens: tokensUnicos,
     };
 
     const response = await admin.messaging().sendEachForMulticast(message);

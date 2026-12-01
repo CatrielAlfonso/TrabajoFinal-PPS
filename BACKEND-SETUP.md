@@ -47,7 +47,7 @@ Puedes desplegar el backend en:
 ```
 # SendGrid Configuration
 SENDGRID_API_KEY=tu_api_key_de_sendgrid
-SENDGRID_FROM_EMAIL=tu_email_personal@gmail.com  # El email que verificaste
+SENDGRID_FROM_EMAIL=integradorinterfaces@gmail.com  # El email que verificaste
 ```
 
 Los emails se enviarán desde tu email personal con el nombre "Los Fritos Hermanos"

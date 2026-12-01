@@ -246,8 +246,17 @@ export class SupabaseService {
         },
         (payload) => {
           console.log('📦 Cambio detectado en BD:', payload);
-          // Cuando hay cualquier cambio, recargamos los pedidos
-          this.getPedidos();
+          // Sin .catch() esta promesa queda huérfana: si falla la red, Zone.js
+          // registra unhandledrejection → Capacitor muestra "[object ProgressEvent]".
+          void this.getPedidos().catch((err) => {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : typeof ProgressEvent !== 'undefined' && err instanceof ProgressEvent
+                  ? `red (${err.type})`
+                  : 'error desconocido';
+            console.warn('Realtime: no se pudieron recargar pedidos:', msg);
+          });
         }
       )
       .subscribe((status) => {

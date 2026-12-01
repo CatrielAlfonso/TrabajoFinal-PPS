@@ -212,6 +212,14 @@
         </ion-button>
       }
 
+      @if (esClienteAnonimo && yaEnListaEspera && !mesaAsignada) {
+        <ion-button expand="block" color="fritos-blue" class="fritos-button" (click)="verResultadosEncuestas()">
+          <ion-icon name="stats-chart-outline" slot="start"></ion-icon>
+          Ver encuestas
+        </ion-button>
+      }
+
+      @if (!esClienteAnonimo) {
       <ion-button expand="block" color="fritos-orange" class="fritos-button" [routerLink]="['/reservas']" (click)="ocultarMensajeListaEspera()">
         <ion-icon name="calendar-outline" slot="start"></ion-icon>
         Mis Reservas
@@ -221,6 +229,7 @@
         <ion-icon name="bicycle-outline" slot="start"></ion-icon>
         Pedir a Domicilio
       </ion-button>
+      }
 
       <!-- Escanear QR DELIVERY - visible cuando tiene pedido confirmado y NO escaneó el QR -->
       @if (tienePedidoDeliveryConfirmado && !qrDeliveryEscaneado) {
@@ -231,7 +240,7 @@
       }
 
       <!-- Mis Pedidos a Domicilio - visible solo después de escanear QR DELIVERY (si tiene pedido confirmado) -->
-      @if (!tienePedidoDeliveryConfirmado || qrDeliveryEscaneado) {
+      @if (!esClienteAnonimo && (!tienePedidoDeliveryConfirmado || qrDeliveryEscaneado)) {
         <ion-button expand="block" color="fritos-blue" class="fritos-button" routerLink="/mis-pedidos-delivery" (click)="ocultarMensajeListaEspera()">
           <ion-icon name="receipt-outline" slot="start"></ion-icon>
           Mis Pedidos a Domicilio
